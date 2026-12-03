@@ -1,6 +1,9 @@
 <title>Nested Timetable</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
+/* nothing but the Welcome tab paints (the tab bar waits too, so it never shows Timetable as the chosen tab) until the app has chosen its first tab (fallback: shown after 6s even without script) */
+html:not(.wready) body>*:not(#welcome):not(script):not(style){visibility:hidden;animation:wreveal 0s 6s forwards}
+@keyframes wreveal{to{visibility:visible}}
 /* Layout: week grid (editable time rows left, dates across) opening into a full-screen nested note tree. */
 :root{
   --bg:#f2f4f9; --surface:#ffffff; --surface2:#e9ecf5; --line:#d6dae8;
@@ -597,6 +600,7 @@ body.psel #pend .pbodyl,body.psel #pday .pdbody,body.psel #pend .mvday{padding-b
 .wtl{min-width:0}.wtl input{width:100%;min-width:0;box-sizing:border-box;padding:0 6px}
 .wag{padding-top:0}.wdh{align-items:center;position:sticky;top:0;z-index:3;background:var(--bg);padding:10px 0 8px;margin:0 0 4px;border-bottom:1px solid var(--line)}
 .wnum{font-weight:800;color:var(--accent);margin-right:2px}
+.wnote{flex:none;display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 6px}.wnote:empty{display:none}.wnote button{border:1px solid var(--warn);background:transparent;color:var(--warn);border-radius:16px;padding:6px 12px;font:inherit;font-size:13px;font-weight:600;min-height:34px}
 </style>
 <div id="app">
   <header class="top">
@@ -3229,8 +3233,12 @@ function phoneSetupDlg(){
     row(st.location,'Location','Needed for location alarms','location'),
     row(st.bgLocation,'Location “Allow all the time”','Needed for location alarms with the app closed','location')),
     [h('button',{class:'btn primary',onclick:()=>m.close()},'Done')])}
-function phoneSetupOnce(){const A=NBR();if(!A||!A.alarmStatus||S.phoneAsked)return;
-  setTimeout(()=>{try{const s=JSON.parse(A.alarmStatus());if(s.notif&&s.battery&&s.fullScreen)return;S.phoneAsked=true;dirty();phoneSetupDlg()}catch(e){}},2500)}
+function phoneSetupOnce(){const A=NBR();if(!A||!A.alarmStatus)return;
+  /* on every launch: if notifications, battery or full-screen alarms are still not allowed, show the check again (until they are all allowed) */
+  let tries=0;const ask=()=>{try{const s=JSON.parse(A.alarmStatus());if(s.notif&&s.battery&&s.fullScreen)return;
+    if(document.querySelector('.mback')&&++tries<6){setTimeout(ask,2000);return}
+    S.phoneAsked=true;dirty();phoneSetupDlg()}catch(e){}};
+  setTimeout(ask,2500)}
 
 $('#morem').prepend(h('button',{class:'btn',id:'albtn',onclick:()=>{$('#morem').hidden=true;alarmsDlg()}},'Alarms'));
 /* ===== v40: span bars, copy/move to many dates and times, revise sessions, scheduled calls and messages ===== */
@@ -5261,7 +5269,7 @@ function stEnsure(t,date,time){stFix(t);const wd=(parseISO(date).getDay()+6)%7;l
     collect().forEach(r=>r.days.forEach(d=>{m[d]=(m[d]||0)+1}));
     stList().forEach(t=>{(t.cols||[]).forEach(c=>{if(c.x)return;const has=(t.rows||[]).some(r=>!r.x&&((t.cells[r.id+'|'+c.id]||'').trim()));if(!has)return;if(c.date)m[c.date]=(m[c.date]||0)+1;else wk.add(stColDay(c))})});
     return{m,wk}};
-  let P=null,cal=null,agenda=null,addbar=null,wkEl=null,selbar=null,calBtn=null,optEl=null,optRefresh=null;
+  let noteEl=null,P=null,cal=null,agenda=null,addbar=null,wkEl=null,selbar=null,calBtn=null,optEl=null,optRefresh=null;
   const open=it=>{
     if(it.kind==='m'){tabGo('main');try{const par=it.n.parent&&N(it.n.parent);if(par&&!par.key&&!it.n.contact)openNode(it.n.id);else cdOpenBox(it.n)}catch(e){openNode(it.n.id)}}
     else{tabGo('simple');setTimeout(()=>{try{pendOpenItem({kind:'s',t:it.t,r:it.r,c:it.c,k:it.k,date:WEL.sel,text:it.title},null)}catch(e){}},60)}};
@@ -5315,6 +5323,11 @@ function stEnsure(t,date,time){stFix(t);const wd=(parseISO(date).getDay()+6)%7;l
   const extend=()=>{if(!cal||!cal.clientWidth)return;const w=cal.clientWidth,i=Math.round(cal.scrollLeft/w);
     if(i<3){cal.style.scrollSnapType='none';const frag=document.createDocumentFragment();for(let k=LO-12;k<LO;k++)frag.append(monthEl(k));cal.insertBefore(frag,cal.firstChild);LO-=12;cal.scrollLeft+=12*w;requestAnimationFrame(()=>{cal.style.scrollSnapType=''})}
     else if(i>=HI-LO-2){for(let k=HI+1;k<=HI+12;k++)cal.append(monthEl(k));HI+=12}};
+  /* things that need a look (they used to sit on the timetable screen, which Welcome now covers) */
+  const paintNote=()=>{if(!noteEl)return;noteEl.textContent='';
+    try{const c=checkItems();if(c.length)noteEl.append(h('button',{onclick:()=>checksDlg()},'\u26A0 '+c.length+' to check'))}catch(e){}
+    try{const A=NBR();if(A&&A.alarmStatus){const s=JSON.parse(A.alarmStatus()),miss=[];if(!s.notif)miss.push('notifications');if(!s.battery)miss.push('battery');if(!s.fullScreen)miss.push('full-screen alarms');if(miss.length)noteEl.append(h('button',{onclick:()=>phoneSetupDlg()},'\u26A0 Phone alarms: allow '+miss.join(', ')))}}catch(e){}
+    try{if(typeof G!=='undefined'&&G.err)noteEl.append(h('button',{onclick:()=>{try{testGeo()}catch(e){}}},'\u26A0 Location: '+String(G.err).slice(0,60)))}catch(e){}};
   const build=()=>{P=overlay('welcome');P.style.overflow='hidden';WEL.auto=false;SEL.on=false;SEL.set.clear();
     calBtn=h('button',{class:'btn',onclick:()=>{try{localStorage.setItem('tt_wch',calHide()?'0':'1')}catch(e){}applyCal()}},'▴ Calendar');
     const hd=h('div',{class:'ehead'},h('strong',null,'Welcome'),h('span',{class:'grow'}),calBtn,h('button',{class:'btn',onclick:()=>{select(iso(new Date()),true);if(cal&&!cal.hidden)paintCal()}},'Today'));
@@ -5369,14 +5382,15 @@ function stEnsure(t,date,time){stFix(t);const wd=(parseISO(date).getDay()+6)%7;l
       O.tg=-1;WEL.auto=true;applyCal();drawOpt();opt.hidden=false;paintAgenda();agenda.scrollTop=0}},h('span',{html:'<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>'}));
     addbar=h('div',{class:'wadd'},inp,go);
     selbar=h('div',{class:'wselbar',hidden:true});
-    P.append(hd,wkEl,cal,agenda,opt,addbar,selbar);paintCal();applyCal();paintAgenda();WEL.built=true};
+    noteEl=h('div',{class:'wnote'});P.append(hd,noteEl,wkEl,cal,agenda,opt,addbar,selbar);paintNote();paintCal();applyCal();paintAgenda();WEL.built=true};
   window.__welBuild=build;
-  window.__welRefresh=()=>{const w=document.getElementById('welcome');if(!w||w.hidden||!agenda)return;const a=document.activeElement;if(a&&a.closest&&a.closest('#welcome .wopt'))return;CNT=counts();if(cal&&!cal.hidden){cal.querySelectorAll('.wc[data-d]').forEach(b=>{const ds=b.dataset.d,m=CNT.m,wk=CNT.wk,dow=(parseISO(ds).getDay()+6)%7,n=(m[ds]||0)+(wk.has(dow)?1:0),dot=b.querySelector('.wdot');if(dot)dot.remove();if(n)b.append(h('i',{class:'wdot'+(n>2?' w3':n>1?' w2':'')}))})}paintAgenda()};
+  window.__welRefresh=()=>{const w=document.getElementById('welcome');if(!w||w.hidden||!agenda)return;const a=document.activeElement;if(a&&a.closest&&a.closest('#welcome .wopt'))return;paintNote();CNT=counts();if(cal&&!cal.hidden){cal.querySelectorAll('.wc[data-d]').forEach(b=>{const ds=b.dataset.d,m=CNT.m,wk=CNT.wk,dow=(parseISO(ds).getDay()+6)%7,n=(m[ds]||0)+(wk.has(dow)?1:0),dot=b.querySelector('.wdot');if(dot)dot.remove();if(n)b.append(h('i',{class:'wdot'+(n>2?' w3':n>1?' w2':'')}))})}paintAgenda()};
   (function(){const bar=$('#tabbar');if(!bar||bar.querySelector('[data-t="welcome"]'))return;
     const b=h('button',{class:'tabb',role:'tab','data-t':'welcome','aria-label':'Welcome',onclick:()=>tabGo('welcome')},h('span',{class:'tgl2','aria-hidden':'true'},'\u2302'),h('span',{class:'tlb'},'Welcome'));
     bar.insertBefore(b,bar.firstChild);tabPaint()})();
   {const _on=openNode;openNode=function(){const a=tabActive();if(a==='quick'||a==='welcome')tabGo('main');return _on.apply(this,arguments)}}
-  {let n=0;const go=()=>{if(window.__T&&!/[?&]w=1/.test(location.search))return;if(!(typeof S!=='undefined'&&S&&S.cells)){if(++n<80)setTimeout(go,100);return}if(tabActive()!=='main')return;try{tabGo('welcome')}catch(e){console.error('welcome',e&&e.message)}};setTimeout(go,0)}
+  {let n=0;const rm=()=>document.documentElement.classList.add('wready');
+    const go=()=>{if(window.__T&&!/[?&]w=1/.test(location.search)){rm();return}if(!(typeof S!=='undefined'&&S&&S.cells)){if(++n<80)setTimeout(go,50);else rm();return}if(tabActive()!=='main'){rm();return}try{tabGo('welcome')}catch(e){console.error('welcome',e&&e.message)}rm()};setTimeout(go,0)}
   window.__W=WEL;
 })();
 /* ===== Android app bridge: keeps the phone's alarm clock in step with the page (no effect in a browser) ===== */
